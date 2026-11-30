@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { htmlToMarkdown, tidy } from "../src/convert";
+import { clipboardToMarkdown, htmlToMarkdown, tidy } from "../src/convert";
 
 describe("htmlToMarkdown", () => {
   it("converts headings, emphasis and links", () => {
     const html =
       '<h1>Title</h1><h3>Sub</h3><p>Some <strong>bold</strong>, <em>italic</em> and <del>gone</del> text with a <a href="https://example.com/a">link</a>.</p>';
     expect(htmlToMarkdown(html)).toBe(
-      "# Title\n\n### Sub\n\nSome **bold**, _italic_ and ~~gone~~ text with a [link](https://example.com/a).",
+      "# Title\n\n### Sub\n\nSome **bold**, *italic* and ~~gone~~ text with a [link](https://example.com/a).",
     );
   });
 
@@ -51,6 +51,16 @@ describe("htmlToMarkdown", () => {
     );
   });
 
+  it("escapes angle brackets so text cannot become live HTML", () => {
+    expect(htmlToMarkdown("<p>Use &lt;img src=x&gt; or List&lt;String&gt;</p>")).toBe(
+      "Use \\<img src=x> or List\\<String>",
+    );
+  });
+
+  it("writes italics that still work inside a word", () => {
+    expect(htmlToMarkdown("<p>the <em>n</em>th item</p>")).toBe("the *n*th item");
+  });
+
   it("keeps hard line breaks inside a paragraph", () => {
     expect(htmlToMarkdown("<p>line one<br>line two<br></p><p>next</p>")).toBe("line one  \nline two\n\nnext");
   });
@@ -69,5 +79,23 @@ describe("tidy", () => {
   it("leaves fenced code blocks alone", () => {
     const code = "```\na  \n\n\n\nb\n```";
     expect(tidy(`x\n\n${code}\n\n\ny`)).toBe(`x\n\n${code}\n\ny`);
+  });
+});
+
+describe("clipboardToMarkdown", () => {
+  it("converts the HTML flavour when there is one", () => {
+    expect(clipboardToMarkdown("<p><b>Hi</b></p>", "Hi")).toEqual({ markdown: "**Hi**", source: "html" });
+  });
+
+  it("falls back to the plain text when there is no HTML or it converts to nothing", () => {
+    expect(clipboardToMarkdown("", "plain *text*")).toEqual({ markdown: "plain *text*", source: "text" });
+    expect(clipboardToMarkdown("<button>Only button text</button>", "Only button text")).toEqual({
+      markdown: "Only button text",
+      source: "text",
+    });
+  });
+
+  it("reports an empty clipboard", () => {
+    expect(clipboardToMarkdown("", "")).toEqual({ markdown: "", source: "none" });
   });
 });

@@ -38,7 +38,8 @@ no manual cleanup; copy it out with one click.
 
 GitHub-flavoured Markdown:
 
-- ATX headings (`#`), `**bold**`, `_italic_`, `~~strikethrough~~`
+- ATX headings (`#`), `**bold**`, `*italic*` (asterisks, so italics inside a
+  word still render), `~~strikethrough~~`
 - Lists as `- item` and `1. item`, nested by the width of the marker, tight
   (no blank lines between items)
 - Task lists as `- [x] done`
@@ -46,7 +47,8 @@ GitHub-flavoured Markdown:
 - Inline links and images, without title text
 - Tables
 - `---` for horizontal rules
-- Markdown special characters in ordinary text are escaped
+- Markdown special characters in ordinary text are escaped, including `<`,
+  so pasted text can never become live HTML when the Markdown is rendered
 
 ## Cleanup rules
 
@@ -87,7 +89,8 @@ what it gets wrong.
 
 - Remove `script`, `style`, `noscript`, `template`, `iframe`, `object`,
   `embed`, `svg`, `canvas`, `button`, `select`, `textarea`, `source`, and
-  every `input` that is not a checkbox.
+  every `input` that is not a checkbox. A `button` inside a heading or
+  `summary` is unwrapped instead, because there it holds the heading text.
 - Remove elements with the `hidden` attribute, `aria-hidden="true"`, or an
   inline `display: none`.
 - Style-only formatting becomes semantic: a `span` or `font` whose inline
@@ -103,16 +106,26 @@ what it gets wrong.
 - Links: a link with no `href`, an `href` of `#`, or a `javascript:` URL is
   unwrapped and keeps its text. A link with no text and no image is removed.
   `title` attributes on links and images are dropped.
+- Inline formatting is repaired: `span` and `font` wrappers are removed;
+  formatting that wraps block elements is dropped; a `<br>` at the edge of a
+  formatted run or link moves outside it; adjacent runs of the same
+  formatting are merged.
+- A link that wraps block content (a card) becomes a one-line link with the
+  card's text.
 - List items: when an item's first child is its only `<p>` or `<div>`, that
   wrapper is removed so the list stays tight.
-- Tables with no `<th>` get their first row promoted to a header row.
+- Tables always become Markdown tables. A table without a `<thead>` gets its
+  first row promoted to the header. `colgroup` is removed and `colspan` is
+  expanded into empty cells. Inside cells, list items become `• item` lines
+  separated by `<br>`, headings become bold, code blocks become one inline
+  code span per line, and rules and blockquote wrappers are removed.
 
 ## Code layout
 
 | File | Responsibility |
 |---|---|
 | `src/clean.ts` | Cleanup rules. Exports `cleanDocument(doc: Document): void` and the individual rule functions for tests |
-| `src/convert.ts` | `htmlToMarkdown(html: string): string`: parse, clean, convert, tidy. The only entry point the page uses. Also exports `tidy` |
+| `src/convert.ts` | `htmlToMarkdown(html: string): string`: parse, clean, convert, tidy. `clipboardToMarkdown(html, text)` picks between the converted HTML and the plain text and is the entry point the page uses. Also exports `tidy` |
 | `src/joplin-gfm.d.ts` | Type declaration for the untyped GFM plugin |
 | `src/main.ts` | Page behaviour: paste handling, copy, clear, status messages |
 | `src/style.css` | Styles, light and dark through `prefers-color-scheme` |
@@ -127,12 +140,15 @@ are tested without a browser.
 - Header with name, one-line description and the privacy statement.
 - An output `<textarea>`, editable, which is also the visual paste target. Its
   placeholder says to paste with Ctrl+V / Cmd+V.
-- Paste anywhere on the page triggers conversion and replaces the output. The
-  exception: when the textarea already has content and is focused, a
-  plain-text-only paste is left to the browser so editing works normally.
+- Paste anywhere on the page converts the clipboard and replaces the output.
+  The exception: when the caret is in an output box that already has content,
+  a paste is an edit. Rich text is converted and inserted at the caret
+  (replacing the selection); plain text is left to the browser.
+- When the HTML flavour converts to nothing, the plain-text flavour is shown.
 - Buttons: Copy (disabled when empty) and Clear.
-- A status line: "Converted N characters of rich text", "Clipboard held plain
-  text only", "Copied", or an error.
+- A status line: "Converted to N characters of Markdown", "Inserted N
+  characters of Markdown", "No rich formatting found, so the plain text is
+  shown unchanged", "Copied to the clipboard", or an error.
 - Footer with a link to the source.
 
 ## Error handling

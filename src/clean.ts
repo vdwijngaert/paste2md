@@ -16,6 +16,9 @@ export function styleOf(el: Element): string {
   return (el.getAttribute("style") ?? "").toLowerCase();
 }
 
+const BLOCKS = "p,div,h1,h2,h3,h4,h5,h6,ul,ol,li,table,blockquote,pre,hr";
+const FORMATTING = "b,strong,i,em,s,del,strike,u";
+
 const LANGUAGE = /(?:^|\s)(?:lang(?:uage)?-|highlight-(?:source|text)-)([\w#+-]+)/;
 
 /** Keeps images with a web address; drops embedded, local and source-less ones. */
@@ -36,6 +39,8 @@ const JUNK =
   "script,style,noscript,template,iframe,object,embed,svg,canvas,button,select,textarea,source,input:not([type=checkbox])";
 
 function removeJunk(doc: Document): void {
+  // A button inside a heading or summary is the heading text (accordions), not chrome.
+  doc.querySelectorAll("h1 button,h2 button,h3 button,h4 button,h5 button,h6 button,summary button").forEach(unwrap);
   doc.querySelectorAll(JUNK).forEach((el) => el.remove());
   for (const el of Array.from(doc.querySelectorAll("[hidden],[aria-hidden='true'],[style]"))) {
     if (el.hasAttribute("hidden") || el.getAttribute("aria-hidden") === "true" || /display:\s*none/.test(styleOf(el))) {
@@ -51,6 +56,7 @@ function styleToSemantics(doc: Document): void {
       if (/font-weight:\s*(normal|400)/.test(style)) unwrap(el);
       continue;
     }
+    if (el.querySelector(BLOCKS)) continue;
     const tags: string[] = [];
     if (/font-weight:\s*(bold|[6-9]00)/.test(style) && !el.closest("b,strong,h1,h2,h3,h4,h5,h6,th")) tags.push("strong");
     if (/font-style:\s*italic/.test(style) && !el.closest("i,em")) tags.push("em");
@@ -75,6 +81,34 @@ function normalisePre(doc: Document): void {
   }
 }
 
+/** The Markdown formatting an element stands for, so <b> and <strong> compare equal. */
+function formattingKind(node: Node | null): string | null {
+  const kinds: Record<string, string> = { B: "bold", STRONG: "bold", I: "italic", EM: "italic", S: "strike", DEL: "strike", STRIKE: "strike" };
+  return node ? (kinds[node.nodeName] ?? null) : null;
+}
+
+/** Repairs inline formatting that would otherwise produce markers Markdown does not parse. */
+function tidyInline(doc: Document): void {
+  // Wrappers with no meaning of their own; removing them makes formatted runs true siblings.
+  doc.querySelectorAll("span,font").forEach(unwrap);
+  for (const el of Array.from(doc.querySelectorAll(FORMATTING))) {
+    // Formatting cannot span blocks in Markdown.
+    if (el.querySelector(BLOCKS)) unwrap(el);
+  }
+  for (const el of Array.from(doc.querySelectorAll(`${FORMATTING},a`))) {
+    while (el.lastChild?.nodeName === "BR") el.after(el.lastChild);
+    while (el.firstChild?.nodeName === "BR") el.before(el.firstChild);
+  }
+  for (const el of Array.from(doc.querySelectorAll(FORMATTING))) {
+    const kind = formattingKind(el);
+    while (el.isConnected && kind && formattingKind(el.nextSibling) === kind) {
+      const next = el.nextSibling as Element;
+      el.append(...Array.from(next.childNodes));
+      next.remove();
+    }
+  }
+}
+
 function cleanLinks(doc: Document): void {
   for (const a of Array.from(doc.querySelectorAll("a"))) {
     const href = (a.getAttribute("href") ?? "").trim();
@@ -84,6 +118,13 @@ function cleanLinks(doc: Document): void {
       a.remove();
     } else {
       a.removeAttribute("title");
+      // A link around block content (a card) cannot be written as a Markdown link; keep one line.
+      if (a.querySelector(BLOCKS)) {
+        a.querySelectorAll(BLOCKS).forEach((block) => block.after(" "));
+        const label = (a.textContent ?? "").replace(/\s+/g, " ").trim();
+        if (label) a.textContent = label;
+        else a.replaceChildren(a.querySelector("img")!);
+      }
     }
   }
 }
@@ -98,14 +139,60 @@ function tightenLists(doc: Document): void {
   }
 }
 
+/** Makes every cell something a Markdown table can hold, so no table falls back to raw HTML. */
+function flattenCells(doc: Document): void {
+  for (const cell of Array.from(doc.querySelectorAll("td,th"))) {
+    for (const heading of Array.from(cell.querySelectorAll("h1,h2,h3,h4,h5,h6"))) {
+      rename(heading, "strong").after(doc.createElement("br"));
+    }
+    cell.querySelectorAll("hr").forEach((hr) => hr.remove());
+    for (const li of Array.from(cell.querySelectorAll("li"))) {
+      li.before(doc.createElement("br"));
+      li.prepend("• ");
+      li.after(doc.createElement("br"));
+    }
+    cell.querySelectorAll("li,ul,ol,blockquote").forEach(unwrap);
+    for (const pre of Array.from(cell.querySelectorAll("pre"))) {
+      const lines = (pre.textContent ?? "").split("\n").filter((line) => line.trim() !== "");
+      pre.replaceWith(
+        ...lines.flatMap((line) => {
+          const code = doc.createElement("code");
+          code.textContent = line;
+          return [doc.createElement("br"), code, doc.createElement("br")];
+        }),
+      );
+    }
+    // Collapse the separators added above and trim them from the cell edges.
+    for (const br of Array.from(cell.querySelectorAll("br"))) {
+      let next = br.nextSibling;
+      while (next?.nodeType === Node.TEXT_NODE && !next.textContent?.trim()) next = next.nextSibling;
+      if (next?.nodeName === "BR") br.remove();
+    }
+    const isEdge = (node: Node | null) => node?.nodeName === "BR" || (node?.nodeType === Node.TEXT_NODE && !node.textContent?.trim());
+    while (isEdge(cell.firstChild)) cell.firstChild!.remove();
+    while (isEdge(cell.lastChild)) cell.lastChild!.remove();
+
+    const span = Number.parseInt(cell.getAttribute("colspan") ?? "1", 10) || 1;
+    cell.removeAttribute("colspan");
+    for (let i = 1; i < Math.min(span, 50); i++) cell.after(doc.createElement(cell.localName));
+  }
+}
+
+/** Gives every table an explicit header row: its own, or its first row promoted. */
 function promoteTableHeaders(doc: Document): void {
   for (const table of Array.from(doc.querySelectorAll("table"))) {
-    if (table.querySelector("th")) continue;
+    table.querySelectorAll(":scope > colgroup, :scope > col").forEach((el) => el.remove());
+    if (table.querySelector(":scope > thead")) continue;
     const firstRow = table.querySelector("tr");
-    if (!firstRow) continue;
+    if (!firstRow || firstRow.closest("table") !== table) continue;
     for (const cell of Array.from(firstRow.children)) {
       if (cell.localName === "td") rename(cell, "th");
     }
+    const head = doc.createElement("thead");
+    head.append(firstRow);
+    const caption = table.querySelector(":scope > caption");
+    if (caption) caption.after(head);
+    else table.prepend(head);
   }
 }
 
@@ -209,8 +296,10 @@ export function cleanGeneric(doc: Document): void {
   removeJunk(doc);
   styleToSemantics(doc);
   normalisePre(doc);
+  tidyInline(doc);
   cleanLinks(doc);
   tightenLists(doc);
+  flattenCells(doc);
   promoteTableHeaders(doc);
 }
 

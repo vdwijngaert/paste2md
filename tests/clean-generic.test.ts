@@ -17,7 +17,7 @@ describe("generic cleanup", () => {
   it("turns style-only formatting into Markdown formatting", () => {
     const html =
       '<p><span style="font-weight:700">bold</span> <span style="font-style:italic">italic</span> <span style="text-decoration:line-through">gone</span> <span style="font-weight: 600; font-style: italic">both</span> <span style="font-weight:400">plain</span></p>';
-    expect(htmlToMarkdown(html)).toBe("**bold** _italic_ ~~gone~~ _**both**_ plain");
+    expect(htmlToMarkdown(html)).toBe("**bold** *italic* ~~gone~~ ***both*** plain");
   });
 
   it("does not double up bold inside headings or existing bold", () => {
@@ -64,5 +64,58 @@ describe("generic cleanup", () => {
     expect(lines).toHaveLength(3);
     expect(lines[0]).toMatch(/^\| Name\s*\| Qty\s*\|$/);
     expect(lines[2]).toMatch(/^\| Bolt\s*\| 4\s*\|$/);
+  });
+
+  it("merges adjacent runs of the same formatting", () => {
+    const html =
+      '<p><b>Total</b><b>prijs</b> <span style="font-weight:bold">a</span><span style="font-weight:bold">b</span> <i>x</i><em>y</em></p>';
+    expect(htmlToMarkdown(html)).toBe("**Totalprijs** **ab** *xy*");
+  });
+
+  it("moves a trailing line break out of formatting", () => {
+    expect(htmlToMarkdown("<p><b>Title<br></b>Body</p>")).toBe("**Title**  \nBody");
+  });
+
+  it("drops formatting that wraps whole blocks instead of emitting stray markers", () => {
+    const html = '<span style="font-weight:bold"><p>One</p><p>Two</p></span><b><p>Three</p></b>';
+    expect(htmlToMarkdown(html)).toBe("One\n\nTwo\n\nThree");
+  });
+
+  it("flattens a link that wraps block content to a single-line link", () => {
+    const html = '<a href="https://e.com/card"><div><h3>Card title</h3><p>Card desc</p></div></a>';
+    expect(htmlToMarkdown(html)).toBe("[Card title Card desc](https://e.com/card)");
+  });
+
+  it("keeps the text of a button inside a heading but drops other buttons", () => {
+    const html = '<h3><button aria-expanded="true">How do I reset?</button></h3><p>Go to settings.</p><button>Copy</button>';
+    expect(htmlToMarkdown(html)).toBe("### How do I reset?\n\nGo to settings.");
+  });
+
+  it("promotes the header when the table has a colgroup", () => {
+    const html =
+      "<table><colgroup><col><col></colgroup><tbody><tr><td>A</td><td>B</td></tr><tr><td>1</td><td>2</td></tr></tbody></table>";
+    const lines = htmlToMarkdown(html).split("\n");
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).toMatch(/^\| A\s*\| B\s*\|$/);
+  });
+
+  it("expands a header colspan so the table stays valid", () => {
+    const html =
+      '<table><thead><tr><th colspan="2">Wide</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table>';
+    const lines = htmlToMarkdown(html).split("\n");
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).toMatch(/^\| Wide\s*\|\s*\|$/);
+    expect(lines[1]).toMatch(/^\| -+ \| -+ \|$/);
+  });
+
+  it("keeps tables with lists, headings or code in cells as Markdown tables", () => {
+    const html =
+      '<table class="MsoTableGrid" onclick="x()"><tr><td>Item</td><td>Notes</td></tr><tr><td><h3>Bolt</h3></td><td><ul><li>one</li><li>two</li></ul><pre>a = 1\nb = 2</pre></td></tr></table>';
+    const markdown = htmlToMarkdown(html);
+    expect(markdown).not.toContain("<table");
+    expect(markdown).not.toContain("onclick");
+    const lines = markdown.split("\n");
+    expect(lines).toHaveLength(3);
+    expect(lines[2]).toMatch(/^\| \*\*Bolt\*\*\s*\| • one<br>• two<br>`a = 1`<br>`b = 2`\s*\|$/);
   });
 });

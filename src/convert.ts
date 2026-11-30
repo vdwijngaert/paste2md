@@ -7,11 +7,16 @@ const service = new TurndownService({
   hr: "---",
   bulletListMarker: "-",
   codeBlockStyle: "fenced",
-  emDelimiter: "_",
+  emDelimiter: "*",
   strongDelimiter: "**",
   linkStyle: "inlined",
 });
 service.use(gfm);
+
+// Turndown leaves "<" alone, so text such as "List<String>" or "<img ...>"
+// would turn into live HTML when the Markdown is rendered.
+const escapeMarkdown = service.escape.bind(service);
+service.escape = (text) => escapeMarkdown(text).replace(/</g, "\\<");
 
 // Turndown pads list markers to four columns ("-   item"). Use one space and
 // indent nested content by the marker width instead.
@@ -32,6 +37,13 @@ service.addRule("listItem", {
       .replace(/\n/gm, `\n${" ".repeat(marker.length)}`);
     return marker + body + (node.nextSibling && !/\n$/.test(body) ? "\n" : "");
   },
+});
+
+// Inside a table cell the GFM plugin turns newlines into <br>; emit a bare
+// newline there instead of the two-space hard break, which would leak spaces.
+service.addRule("cellBreak", {
+  filter: (node) => node.nodeName === "BR" && node.closest("td,th") !== null,
+  replacement: () => "\n",
 });
 
 const FENCE = /^\s*(`{3,}|~{3,})/;
@@ -69,4 +81,17 @@ export function htmlToMarkdown(html: string): string {
   const doc = new DOMParser().parseFromString(html, "text/html");
   cleanDocument(doc);
   return tidy(service.turndown(doc.body));
+}
+
+export interface PasteResult {
+  markdown: string;
+  /** Which clipboard flavour the result came from. */
+  source: "html" | "text" | "none";
+}
+
+/** Picks the best result for a paste: converted HTML, else the plain text unchanged. */
+export function clipboardToMarkdown(html: string, text: string): PasteResult {
+  const markdown = html ? htmlToMarkdown(html) : "";
+  if (markdown) return { markdown, source: "html" };
+  return text ? { markdown: text, source: "text" } : { markdown: "", source: "none" };
 }
