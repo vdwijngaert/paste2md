@@ -152,4 +152,10 @@ describe("generic cleanup", () => {
   it("converts a document whose body is marked hidden", () => {
     expect(htmlToMarkdown("<body hidden><p>x</p></body>")).toBe("x");
   });
+
+  it("unwraps a heading's link to itself but keeps real links in headings", () => {
+    const html =
+      '<h2 id="usage"><a href="#usage">Concepts and usage</a></h2><h3><a href="https://example.com/page#usage">Self, absolute</a></h3><h3>See <a href="https://example.com/x">docs</a></h3>';
+    expect(htmlToMarkdown(html)).toBe("## Concepts and usage\n\n### Self, absolute\n\n### See [docs](https://example.com/x)");
+  });
 });

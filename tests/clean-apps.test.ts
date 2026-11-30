@@ -51,4 +51,10 @@ describe("app-specific cleanup", () => {
       "# Plan\n\nSome **bold** and *italic* and a [link](https://example.com/)\n\n- One\n  - Nested\n- Two",
     );
   });
+
+  it("drops Wikipedia section edit links", () => {
+    const html =
+      '<div class="mw-heading mw-heading2"><h2 id="History">History</h2><span class="mw-editsection"><span class="mw-editsection-bracket">[</span><a href="https://en.wikipedia.org/w/index.php?action=edit">edit</a><span class="mw-editsection-bracket">]</span></span></div><p>Text</p>';
+    expect(htmlToMarkdown(html)).toBe("## History\n\nText");
+  });
 });

@@ -79,6 +79,7 @@ what it gets wrong.
   ignored.
 - Editor code: a `div` styled with a monospace font and `white-space: pre`
   (VS Code) becomes a code block, one line per child element.
+- Wikipedia's `[edit]` section links (`.mw-editsection`) are removed.
 - Emoji images become text: an `<img>` with `data-stringify-emoji` (Slack),
   an `alt` of the form `:name:`, or the class `emoji` with an `alt` is
   replaced by that text.
@@ -111,6 +112,8 @@ what it gets wrong.
 - Inline code is written as plain text even when it contains markup. A
   `<br>` inside a heading becomes a space. A `summary` becomes a paragraph.
   Non-breaking spaces outside code become ordinary spaces.
+- A link that wraps a heading's whole text and points at an anchor (the
+  heading's own permalink) is unwrapped.
 - Links: a link with no `href`, an `href` of `#`, or a `javascript:` URL is
   unwrapped and keeps its text. A link with no text and no image is removed.
   `title` attributes on links and images are dropped.

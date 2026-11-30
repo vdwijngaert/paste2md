@@ -130,6 +130,12 @@ function tidyInline(doc: Document): void {
 }
 
 function cleanLinks(doc: Document): void {
+  // Docs sites wrap a heading's whole text in a link to its own anchor; that link is noise.
+  for (const a of Array.from(doc.querySelectorAll("h1 a,h2 a,h3 a,h4 a,h5 a,h6 a"))) {
+    const heading = a.closest("h1,h2,h3,h4,h5,h6")!;
+    const wrapsHeading = a.textContent?.trim() === heading.textContent?.trim();
+    if (wrapsHeading && (a.getAttribute("href") ?? "").includes("#")) unwrap(a);
+  }
   for (const a of Array.from(doc.querySelectorAll("a"))) {
     const href = (a.getAttribute("href") ?? "").trim();
     if (!href || href === "#" || /^javascript:/i.test(href)) {
@@ -320,6 +326,8 @@ export function cleanWord(doc: Document): void {
 
 /** Confluence, Notion, Slack, GitHub: code block languages and emoji images. */
 export function cleanApps(doc: Document): void {
+  // Wikipedia: the "[edit]" link next to every section heading.
+  doc.querySelectorAll(".mw-editsection").forEach((el) => el.remove());
   // Editors such as VS Code copy code as a monospace, whitespace-preserving div.
   for (const div of Array.from(doc.querySelectorAll("div[style]"))) {
     const style = styleOf(div);
