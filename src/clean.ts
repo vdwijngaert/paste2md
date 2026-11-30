@@ -16,6 +16,8 @@ export function styleOf(el: Element): string {
   return (el.getAttribute("style") ?? "").toLowerCase();
 }
 
+const LANGUAGE = /(?:^|\s)(?:lang(?:uage)?-|highlight-(?:source|text)-)([\w#+-]+)/;
+
 /** Keeps images with a web address; drops embedded, local and source-less ones. */
 export function cleanImages(doc: Document): void {
   for (const img of Array.from(doc.querySelectorAll("img"))) {
@@ -60,8 +62,6 @@ function styleToSemantics(doc: Document): void {
     }
   }
 }
-
-const LANGUAGE = /(?:^|\s)(?:lang(?:uage)?-|highlight-(?:source|text)-)([\w#+-]+)/;
 
 function normalisePre(doc: Document): void {
   for (const pre of Array.from(doc.querySelectorAll("pre"))) {
@@ -185,6 +185,25 @@ export function cleanWord(doc: Document): void {
   doc.querySelectorAll("p.MsoSubtitle").forEach((p) => rename(p, "h2"));
 }
 
+/** Confluence, Notion, Slack, GitHub: code block languages and emoji images. */
+export function cleanApps(doc: Document): void {
+  for (const pre of Array.from(doc.querySelectorAll("pre"))) {
+    const brush = /brush:\s*([\w#+-]+)/.exec(pre.getAttribute("data-syntaxhighlighter-params") ?? "")?.[1];
+    const language = (pre.closest("[data-language]")?.getAttribute("data-language") ?? brush ?? "").trim().toLowerCase();
+    const hasClass = LANGUAGE.test(`${pre.getAttribute("class") ?? ""} ${pre.querySelector("code")?.getAttribute("class") ?? ""}`);
+    if (/^[\w#+-]+$/.test(language) && language !== "plain" && language !== "none" && !hasClass) {
+      pre.classList.add(`language-${language}`);
+    }
+  }
+  for (const img of Array.from(doc.querySelectorAll("img"))) {
+    const alt = img.getAttribute("data-stringify-emoji") ?? img.getAttribute("alt") ?? "";
+    if (!alt) continue;
+    if (img.hasAttribute("data-stringify-emoji") || /^:[\w+-]+:$/.test(alt) || img.classList.contains("emoji")) {
+      img.replaceWith(doc.createTextNode(alt));
+    }
+  }
+}
+
 /** Source-independent cleanup. */
 export function cleanGeneric(doc: Document): void {
   removeJunk(doc);
@@ -198,6 +217,7 @@ export function cleanGeneric(doc: Document): void {
 /** Rewrites a parsed clipboard document in place so Turndown produces clean Markdown. */
 export function cleanDocument(doc: Document): void {
   cleanWord(doc);
+  cleanApps(doc);
   cleanImages(doc);
   cleanGeneric(doc);
 }
