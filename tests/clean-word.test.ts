@@ -56,4 +56,25 @@ describe("Word / Outlook cleanup", () => {
       "<p class=MsoTitle>Report<o:p></o:p></p><p class=MsoSubtitle>Draft</p><p class=MsoNormal><o:p>&nbsp;</o:p></p><p class=MsoNormal>Body</p>";
     expect(htmlToMarkdown(html)).toBe("# Report\n\n## Draft\n\nBody");
   });
+
+  it("continues numbering after an interrupting paragraph", () => {
+    const html = item("One", "1.") + item("Two", "2.") + "<p class=MsoNormal>Break</p>" + item("Three", "3.") + item("Four", "4.");
+    expect(htmlToMarkdown(html)).toBe("1. One\n2. Two\n\nBreak\n\n3. Three\n4. Four");
+  });
+
+  it("recognises parenthesised and multi-level number markers as ordered", () => {
+    expect(htmlToMarkdown(item("A", "(a)") + item("B", "(b)"))).toBe("1. A\n2. B");
+    expect(htmlToMarkdown(item("A", "1.1.") + item("B", "1.2."))).toBe("1. A\n2. B");
+  });
+
+  it("keeps a list tight when a level is skipped", () => {
+    const html = item("A", "1.") + item("B", "·", 3) + item("C", "·", 2) + item("D", "2.");
+    expect(htmlToMarkdown(html)).toBe("1. A\n   - B\n   - C\n2. D");
+  });
+
+  it("keeps the item text when the conditional block is never closed", () => {
+    const html =
+      "<p class=MsoListParagraph style='mso-list:l0 level1 lfo1'><!--[if !supportLists]--><span style='mso-list:Ignore'>·</span>Kept text</p>";
+    expect(htmlToMarkdown(html)).toBe("- Kept text");
+  });
 });

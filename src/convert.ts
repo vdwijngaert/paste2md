@@ -26,8 +26,11 @@ service.addRule("listItem", {
     const parent = node.parentNode as Element | null;
     let marker = `${options.bulletListMarker} `;
     if (parent?.nodeName === "OL") {
-      const start = Number.parseInt(parent.getAttribute("start") ?? "1", 10) || 1;
-      const index = Array.prototype.indexOf.call(parent.children, node);
+      const parsed = Number.parseInt(parent.getAttribute("start") ?? "1", 10);
+      const start = Number.isNaN(parsed) ? 1 : parsed;
+      const index = Array.from(parent.children)
+        .filter((child) => child.nodeName === "LI")
+        .indexOf(node as Element);
       marker = `${start + index}. `;
     }
     const body = content
@@ -46,7 +49,8 @@ service.addRule("cellBreak", {
   replacement: () => "\n",
 });
 
-const FENCE = /^\s*(`{3,}|~{3,})/;
+// A fence line, optionally inside blockquotes: marker, then the info string.
+const FENCE = /^[\s>]*(`{3,}|~{3,})(.*)$/;
 
 /** Collapses blank lines and strips trailing whitespace outside fenced code blocks. */
 export function tidy(markdown: string): string {
@@ -56,13 +60,16 @@ export function tidy(markdown: string): string {
   let blanks = 0;
   for (let i = 0; i < lines.length; i++) {
     const raw = lines[i];
-    const marker = FENCE.exec(raw)?.[1];
+    const match = FENCE.exec(raw);
+    const marker = match?.[1];
+    const rest = match?.[2] ?? "";
     if (fence) {
       out.push(raw);
-      if (marker && marker[0] === fence[0] && marker.length >= fence.length && raw.trim() === marker) fence = null;
+      if (marker && marker[0] === fence[0] && marker.length >= fence.length && rest.trim() === "") fence = null;
       continue;
     }
-    if (marker) fence = marker;
+    // A backtick fence cannot have backticks in its info string; that is inline code.
+    if (marker && !(marker[0] === "`" && rest.includes("`"))) fence = marker;
     let line = raw.replace(/[ \t]+$/, "");
     if (line === "") {
       if (++blanks > 1) continue;

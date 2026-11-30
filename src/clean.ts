@@ -19,7 +19,8 @@ export function styleOf(el: Element): string {
 const BLOCKS = "p,div,h1,h2,h3,h4,h5,h6,ul,ol,li,table,blockquote,pre,hr";
 const FORMATTING = "b,strong,i,em,s,del,strike,u";
 
-const LANGUAGE = /(?:^|\s)(?:lang(?:uage)?-|highlight-(?:source|text)-)([\w#+-]+)/;
+const LANGUAGE = /(?:^|\s)lang(?:uage)?-([\w#+-]+)/;
+const HIGHLIGHT_WRAPPER = /(?:^|\s)highlight-(?:source|text)-([\w#+-]+)/;
 
 /** Keeps images with a web address; drops embedded, local and source-less ones. */
 export function cleanImages(doc: Document): void {
@@ -43,6 +44,7 @@ function removeJunk(doc: Document): void {
   doc.querySelectorAll("h1 button,h2 button,h3 button,h4 button,h5 button,h6 button,summary button").forEach(unwrap);
   doc.querySelectorAll(JUNK).forEach((el) => el.remove());
   for (const el of Array.from(doc.querySelectorAll("[hidden],[aria-hidden='true'],[style]"))) {
+    if (el === doc.body) continue;
     if (el.hasAttribute("hidden") || el.getAttribute("aria-hidden") === "true" || /display:\s*none/.test(styleOf(el))) {
       el.remove();
     }
@@ -71,9 +73,14 @@ function styleToSemantics(doc: Document): void {
 
 function normalisePre(doc: Document): void {
   for (const pre of Array.from(doc.querySelectorAll("pre"))) {
-    const classes = [pre, pre.querySelector("code"), pre.parentElement].map((el) => el?.getAttribute("class") ?? "");
-    const language = LANGUAGE.exec(classes.join(" "))?.[1];
+    const own = [pre, pre.querySelector("code")].map((el) => el?.getAttribute("class") ?? "").join(" ");
+    const wrapper = pre.parentElement?.getAttribute("class") ?? "";
+    const language = (LANGUAGE.exec(own) ?? HIGHLIGHT_WRAPPER.exec(wrapper))?.[1];
     pre.querySelectorAll("br").forEach((br) => br.replaceWith("\n"));
+    // Code built from one element per line needs explicit newlines.
+    pre.querySelectorAll("div,p").forEach((line) => {
+      if (line.nextSibling) line.after("\n");
+    });
     const code = doc.createElement("code");
     if (language) code.className = `language-${language}`;
     code.textContent = pre.textContent;
@@ -89,6 +96,19 @@ function formattingKind(node: Node | null): string | null {
 
 /** Repairs inline formatting that would otherwise produce markers Markdown does not parse. */
 function tidyInline(doc: Document): void {
+  for (const code of Array.from(doc.querySelectorAll("code"))) {
+    if (!code.closest("pre") && code.children.length) code.textContent = code.textContent;
+  }
+  doc.querySelectorAll("h1 br,h2 br,h3 br,h4 br,h5 br,h6 br").forEach((br) => br.replaceWith(" "));
+  doc.querySelectorAll("summary").forEach((summary) => rename(summary, "p"));
+  // Non-breaking spaces (Word tabs, layout padding) are invisible noise in Markdown.
+  const texts = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+  while (texts.nextNode()) {
+    const text = texts.currentNode;
+    if (text.nodeValue?.includes("\u00a0") && !text.parentElement?.closest("pre,code")) {
+      text.nodeValue = text.nodeValue.replace(/\u00a0/g, " ");
+    }
+  }
   // Wrappers with no meaning of their own; removing them makes formatted runs true siblings.
   doc.querySelectorAll("span,font").forEach(unwrap);
   for (const el of Array.from(doc.querySelectorAll(FORMATTING))) {
@@ -135,7 +155,13 @@ function tightenLists(doc: Document): void {
     const first = Array.from(li.childNodes).find(
       (node) => node.nodeType === Node.ELEMENT_NODE || (node.nodeType === Node.TEXT_NODE && node.textContent?.trim()),
     );
-    if (blocks.length === 1 && blocks[0] === first) unwrap(blocks[0]);
+    if (blocks.length !== 1 || blocks[0] !== first) continue;
+    const nodes = Array.from(li.childNodes);
+    // Only when nothing but nested lists follows; other content must stay a separate paragraph.
+    const onlyListsFollow = nodes
+      .slice(nodes.indexOf(first) + 1)
+      .every((node) => node.nodeName === "UL" || node.nodeName === "OL" || !node.textContent?.trim());
+    if (onlyListsFollow) unwrap(blocks[0]);
   }
 }
 
@@ -197,7 +223,7 @@ function promoteTableHeaders(doc: Document): void {
 }
 
 const WORD_LIST_STYLE = /mso-list:\s*l\d+\s+level(\d+)/;
-const ORDERED_MARKER = /^(\d+|[a-z]{1,4})[.)]$/i;
+const ORDERED_MARKER = /^\(?(\d+(?:\.\d+)*|[a-z]{1,4})[.)]$/i;
 
 function isWordListItem(el: Element | null): el is Element {
   return (
@@ -216,7 +242,10 @@ function takeMarker(p: Element): string {
     const comment = walker.currentNode as Comment;
     if (/if\s+!supportLists/i.test(comment.data)) start = comment;
   }
-  if (!start) {
+  let end: ChildNode | null = start?.nextSibling ?? null;
+  while (end && !(end.nodeType === Node.COMMENT_NODE && /endif/i.test((end as Comment).data))) end = end.nextSibling;
+  if (!start || !end) {
+    // No well-formed conditional block: remove only the marker itself.
     ignore?.remove();
     return marker;
   }
@@ -231,22 +260,34 @@ function takeMarker(p: Element): string {
   return marker;
 }
 
+/** A list element that continues Word's numbering when the first marker is not 1. */
+function newWordList(doc: Document, tag: string, marker: string): Element {
+  const list = doc.createElement(tag);
+  const first = /(\d+)[.)]$/.exec(marker)?.[1];
+  if (tag === "ol" && first && Number(first) > 1) list.setAttribute("start", first);
+  return list;
+}
+
 function buildWordLists(doc: Document, paragraphs: Element[]): Element[] {
   const roots: Element[] = [];
   let stack: { level: number; list: Element }[] = [];
   for (const p of paragraphs) {
     const level = Number(WORD_LIST_STYLE.exec(styleOf(p))?.[1] ?? 1);
-    const tag = ORDERED_MARKER.test(takeMarker(p)) ? "ol" : "ul";
-    while (stack.length > 1 && level < stack[stack.length - 1].level) stack.pop();
+    const marker = takeMarker(p);
+    const tag = ORDERED_MARKER.test(marker) ? "ol" : "ul";
+    while (stack.length > 1 && level <= stack[stack.length - 2].level) stack.pop();
     const top = stack[stack.length - 1];
     if (!top || (stack.length === 1 && level <= top.level && top.list.localName !== tag)) {
-      const root = doc.createElement(tag);
+      const root = newWordList(doc, tag, marker);
       roots.push(root);
       stack = [{ level, list: root }];
     } else if (level > top.level) {
-      const sub = doc.createElement(tag);
+      const sub = newWordList(doc, tag, marker);
       (top.list.lastElementChild ?? top.list).append(sub);
       stack.push({ level, list: sub });
+    } else {
+      // A level between two open ones (1, 3, then 2) stays in the innermost list.
+      top.level = level;
     }
     const li = doc.createElement("li");
     li.append(...Array.from(p.childNodes));
@@ -274,6 +315,11 @@ export function cleanWord(doc: Document): void {
 
 /** Confluence, Notion, Slack, GitHub: code block languages and emoji images. */
 export function cleanApps(doc: Document): void {
+  // Editors such as VS Code copy code as a monospace, whitespace-preserving div.
+  for (const div of Array.from(doc.querySelectorAll("div[style]"))) {
+    const style = styleOf(div);
+    if (/white-space:\s*pre/.test(style) && /font-family:[^;]*mono/.test(style) && !div.closest("pre")) rename(div, "pre");
+  }
   for (const pre of Array.from(doc.querySelectorAll("pre"))) {
     const brush = /brush:\s*([\w#+-]+)/.exec(pre.getAttribute("data-syntaxhighlighter-params") ?? "")?.[1];
     const language = (pre.closest("[data-language]")?.getAttribute("data-language") ?? brush ?? "").trim().toLowerCase();

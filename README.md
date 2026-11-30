@@ -17,6 +17,8 @@ What it cleans up:
 - Bold, italic and strikethrough set through inline styles are kept
 - Scripts, styles, hidden elements, buttons and form fields are removed
 - Syntax-highlighted code becomes a plain fenced code block with its language
+- Code copied from an editor such as VS Code becomes a fenced code block
+- Tables always become Markdown tables, including ones with lists in their cells
 - Embedded images (`data:`, `file:`) are dropped; images with a web address are kept
 - Links that go nowhere are reduced to their text
 

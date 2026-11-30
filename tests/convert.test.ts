@@ -20,6 +20,11 @@ describe("htmlToMarkdown", () => {
     expect(htmlToMarkdown(html)).toBe("9. nine\n10. ten\n    - nested");
   });
 
+  it("numbers only list items and honours start=0", () => {
+    expect(htmlToMarkdown('<ol start="0"><li>a</li><li>b</li></ol>')).toBe("0. a\n1. b");
+    expect(htmlToMarkdown("<ol><li>a</li><ol><li>n</li></ol><li>b</li></ol>")).toContain("2. b");
+  });
+
   it("writes task lists", () => {
     const html = '<ul><li><input type="checkbox" checked> done</li><li><input type="checkbox"> todo</li></ul>';
     expect(htmlToMarkdown(html)).toBe("- [x] done\n- [ ] todo");
@@ -79,6 +84,15 @@ describe("tidy", () => {
   it("leaves fenced code blocks alone", () => {
     const code = "```\na  \n\n\n\nb\n```";
     expect(tidy(`x\n\n${code}\n\n\ny`)).toBe(`x\n\n${code}\n\ny`);
+  });
+
+  it("recognises fences inside blockquotes", () => {
+    const quoted = "> ```\n> a  \n>\n>\n> ```";
+    expect(tidy(`${quoted}\n\n\n\nx`)).toBe(`${quoted}\n\nx`);
+  });
+
+  it("does not mistake inline code with a long delimiter for a fence", () => {
+    expect(tidy("``` a``b`c ```\n\n\n\nx   ")).toBe("``` a``b`c ```\n\nx");
   });
 });
 

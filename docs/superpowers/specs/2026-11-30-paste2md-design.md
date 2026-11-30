@@ -62,8 +62,11 @@ what it gets wrong.
 - Rebuild lists: consecutive `<p>` elements whose class starts with
   `MsoListParagraph`, or whose style contains `mso-list: l<N> level<N>`,
   become a real `<ul>` or `<ol>`. The nesting level comes from `level<N>`.
-  A list is ordered when its marker text is a number or up to four letters
-  followed by `.` or `)`; otherwise it is unordered. The marker is the
+  A list is ordered when its marker text is a number (also multi-level, such
+  as `1.1.`) or up to four letters, followed by `.` or `)` and optionally in
+  parentheses; otherwise it is unordered. A numbered list whose first marker
+  is not 1 keeps that number as its start. A skipped level (1, 3, then 2)
+  stays in the innermost open list. The marker is the
   `mso-list:Ignore` span. It is removed together with the surrounding
   `[if !supportLists]` ... `[endif]` block when that is present.
 - Paragraphs with class `MsoTitle` become `<h1>`; `MsoSubtitle` becomes `<h2>`.
@@ -74,6 +77,8 @@ what it gets wrong.
   `data-language`, or a `data-syntaxhighlighter-params` value containing
   `brush: <lang>` (Confluence) gets that language. `plain` and `none` are
   ignored.
+- Editor code: a `div` styled with a monospace font and `white-space: pre`
+  (VS Code) becomes a code block, one line per child element.
 - Emoji images become text: an `<img>` with `data-stringify-emoji` (Slack),
   an `alt` of the form `:name:`, or the class `emoji` with an `alt` is
   replaced by that text.
@@ -103,6 +108,9 @@ what it gets wrong.
   highlighting markup is dropped and `<br>` becomes a newline. The language
   comes from a `language-x` or `lang-x` class on the `pre` or its `code`, or
   a `highlight-source-x` class on the parent (GitHub).
+- Inline code is written as plain text even when it contains markup. A
+  `<br>` inside a heading becomes a space. A `summary` becomes a paragraph.
+  Non-breaking spaces outside code become ordinary spaces.
 - Links: a link with no `href`, an `href` of `#`, or a `javascript:` URL is
   unwrapped and keeps its text. A link with no text and no image is removed.
   `title` attributes on links and images are dropped.
@@ -112,8 +120,9 @@ what it gets wrong.
   formatting are merged.
 - A link that wraps block content (a card) becomes a one-line link with the
   card's text.
-- List items: when an item's first child is its only `<p>` or `<div>`, that
-  wrapper is removed so the list stays tight.
+- List items: when an item's first child is its only `<p>` or `<div>` and
+  nothing but nested lists follows it, that wrapper is removed so the list
+  stays tight.
 - Tables always become Markdown tables. A table without a `<thead>` gets its
   first row promoted to the header. `colgroup` is removed and `colspan` is
   expanded into empty cells. Inside cells, list items become `• item` lines

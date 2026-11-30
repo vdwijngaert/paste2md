@@ -118,4 +118,38 @@ describe("generic cleanup", () => {
     expect(lines).toHaveLength(3);
     expect(lines[2]).toMatch(/^\| \*\*Bolt\*\*\s*\| • one<br>• two<br>`a = 1`<br>`b = 2`\s*\|$/);
   });
+
+  it("keeps trailing text of a list item separate from its wrapped first line", () => {
+    expect(htmlToMarkdown("<ul><li><div>x</div>tail text</li></ul>")).toBe("- x\n\n  tail text");
+  });
+
+  it("turns editor code (one element per line, VS Code) into a code block", () => {
+    const html =
+      "<div style=\"color:#ccc;font-family: 'Droid Sans Mono', 'monospace', monospace;white-space: pre;\"><div><span style=\"color:#c586c0\">const</span> a = 1;</div><br><div>b();</div></div>";
+    expect(htmlToMarkdown(html)).toBe("```\nconst a = 1;\n\nb();\n```");
+  });
+
+  it("does not read a wrapper's lang- class as a code language", () => {
+    expect(htmlToMarkdown('<div class="lang-en"><pre>x</pre></div>')).toBe("```\nx\n```");
+  });
+
+  it("writes inline code as plain text even when it contains markup", () => {
+    expect(htmlToMarkdown('<p><code><a href="https://e.com">l</a></code></p>')).toBe("`l`");
+  });
+
+  it("keeps a heading with a line break on one line", () => {
+    expect(htmlToMarkdown("<h2>Line one<br>line two</h2>")).toBe("## Line one line two");
+  });
+
+  it("separates a summary from the text that follows it", () => {
+    expect(htmlToMarkdown("<details><summary>More</summary>Hidden text</details>")).toBe("More\n\nHidden text");
+  });
+
+  it("turns non-breaking spaces into ordinary spaces", () => {
+    expect(htmlToMarkdown("<p>a&nbsp;&nbsp;&nbsp;b</p>")).toBe("a b");
+  });
+
+  it("converts a document whose body is marked hidden", () => {
+    expect(htmlToMarkdown("<body hidden><p>x</p></body>")).toBe("x");
+  });
 });
