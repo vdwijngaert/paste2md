@@ -109,6 +109,82 @@ function promoteTableHeaders(doc: Document): void {
   }
 }
 
+const WORD_LIST_STYLE = /mso-list:\s*l\d+\s+level(\d+)/;
+const ORDERED_MARKER = /^(\d+|[a-z]{1,4})[.)]$/i;
+
+function isWordListItem(el: Element | null): el is Element {
+  return (
+    el?.localName === "p" &&
+    (/(^|\s)MsoListParagraph/.test(el.getAttribute("class") ?? "") || WORD_LIST_STYLE.test(styleOf(el)))
+  );
+}
+
+/** Removes the list marker Word writes into the paragraph and returns its text. */
+function takeMarker(p: Element): string {
+  const ignore = Array.from(p.querySelectorAll("span")).find((span) => /mso-list:\s*ignore/.test(styleOf(span)));
+  const marker = (ignore?.textContent ?? "").replace(/[\s\u00a0]+/g, "");
+  const walker = p.ownerDocument.createTreeWalker(p, NodeFilter.SHOW_COMMENT);
+  let start: Comment | null = null;
+  while (!start && walker.nextNode()) {
+    const comment = walker.currentNode as Comment;
+    if (/if\s+!supportLists/i.test(comment.data)) start = comment;
+  }
+  if (!start) {
+    ignore?.remove();
+    return marker;
+  }
+  let node: ChildNode | null = start;
+  while (node) {
+    const next: ChildNode | null = node.nextSibling;
+    const isEnd = node.nodeType === Node.COMMENT_NODE && /endif/i.test((node as Comment).data);
+    node.remove();
+    if (isEnd) break;
+    node = next;
+  }
+  return marker;
+}
+
+function buildWordLists(doc: Document, paragraphs: Element[]): Element[] {
+  const roots: Element[] = [];
+  let stack: { level: number; list: Element }[] = [];
+  for (const p of paragraphs) {
+    const level = Number(WORD_LIST_STYLE.exec(styleOf(p))?.[1] ?? 1);
+    const tag = ORDERED_MARKER.test(takeMarker(p)) ? "ol" : "ul";
+    while (stack.length > 1 && level < stack[stack.length - 1].level) stack.pop();
+    const top = stack[stack.length - 1];
+    if (!top || (stack.length === 1 && level <= top.level && top.list.localName !== tag)) {
+      const root = doc.createElement(tag);
+      roots.push(root);
+      stack = [{ level, list: root }];
+    } else if (level > top.level) {
+      const sub = doc.createElement(tag);
+      (top.list.lastElementChild ?? top.list).append(sub);
+      stack.push({ level, list: sub });
+    }
+    const li = doc.createElement("li");
+    li.append(...Array.from(p.childNodes));
+    stack[stack.length - 1].list.append(li);
+  }
+  return roots;
+}
+
+/** Word and Outlook: rebuild lists from styled paragraphs; map title styles to headings. */
+export function cleanWord(doc: Document): void {
+  for (const p of Array.from(doc.querySelectorAll("p"))) {
+    if (!p.isConnected || !isWordListItem(p)) continue;
+    const run: Element[] = [p];
+    let next = p.nextElementSibling;
+    while (isWordListItem(next)) {
+      run.push(next);
+      next = next.nextElementSibling;
+    }
+    p.before(...buildWordLists(doc, run));
+    run.forEach((paragraph) => paragraph.remove());
+  }
+  doc.querySelectorAll("p.MsoTitle").forEach((p) => rename(p, "h1"));
+  doc.querySelectorAll("p.MsoSubtitle").forEach((p) => rename(p, "h2"));
+}
+
 /** Source-independent cleanup. */
 export function cleanGeneric(doc: Document): void {
   removeJunk(doc);
@@ -121,6 +197,7 @@ export function cleanGeneric(doc: Document): void {
 
 /** Rewrites a parsed clipboard document in place so Turndown produces clean Markdown. */
 export function cleanDocument(doc: Document): void {
+  cleanWord(doc);
   cleanImages(doc);
   cleanGeneric(doc);
 }
