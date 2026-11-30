@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>paste2md — paste rich text, get clean Markdown</title>
+    <meta
+      name="description"
+      content="Paste text copied from a web page, Word, Confluence, Notion or Slack and get clean Markdown. 100% client-side: nothing leaves your browser."
+    />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>📋</text></svg>"
+    />
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>paste2md</h1>
+        <p class="tagline">Paste rich text, get clean Markdown.</p>
+        <p class="privacy">🔒 Nothing leaves your browser — the conversion runs locally.</p>
+      </header>
+      <textarea
+        id="output"
+        spellcheck="false"
+        aria-label="Markdown output"
+        placeholder="Copy something from a web page, Word, Outlook, Confluence, Notion or Slack, then paste it here with Ctrl+V (⌘V on Mac)."
+      ></textarea>
+      <div class="actions">
+        <p id="status" role="status" aria-live="polite"></p>
+        <button id="clear" type="button" class="secondary">Clear</button>
+        <button id="copy" type="button" disabled>Copy Markdown</button>
+      </div>
+      <footer>
+        <p>
+          Output is GitHub-flavoured Markdown. Embedded images are dropped; images with a web address are kept.
+        </p>
+        <p><a href="https://github.com/vdwijngaert/paste2md">Source on GitHub</a></p>
+      </footer>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,26 @@
+{
+  "name": "paste2md",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@joplin/turndown-plugin-gfm": "^1.0.71",
+    "turndown": "^7.2.5"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "@types/turndown": "^5.0.6",
+    "jsdom": "^29.1.1",
+    "typescript": "^6.0.3",
+    "vite": "^8.4.0",
+    "vitest": "^4.1.12"
+  }
+}
