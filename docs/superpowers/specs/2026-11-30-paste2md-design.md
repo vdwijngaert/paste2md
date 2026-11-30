@@ -27,86 +27,93 @@ no manual cleanup; copy it out with one click.
 2. The HTML is parsed with `DOMParser` (`text/html`). The parsed document is
    inert: scripts do not run and resources do not load.
 3. The cleanup pass rewrites the parsed document in place.
-4. Turndown with `turndown-plugin-gfm` converts the body to Markdown.
-5. A tidy step collapses three or more newlines to two, strips trailing
-   whitespace on each line, and trims the result.
+4. Turndown with `@joplin/turndown-plugin-gfm` converts the body to Markdown.
+   The Joplin fork of the GFM plugin is used because it escapes `|` in table
+   cells, writes `~~strikethrough~~`, and converts tables without a header.
+5. A tidy step, outside fenced code blocks, collapses runs of blank lines to
+   one and strips trailing whitespace. The two trailing spaces of a hard line
+   break are kept when the next line has content.
 
 ## Markdown output
 
 GitHub-flavoured Markdown:
 
-- ATX headings (`#`), `-` bullets, `**bold**`, `_italic_`
+- ATX headings (`#`), `**bold**`, `_italic_`, `~~strikethrough~~`
+- Lists as `- item` and `1. item`, nested by the width of the marker, tight
+  (no blank lines between items)
+- Task lists as `- [x] done`
 - Fenced code blocks with ``` and the language when the source names one
-- Inline links
-- Tables, strikethrough and task lists through the GFM plugin
+- Inline links and images, without title text
+- Tables
 - `---` for horizontal rules
+- Markdown special characters in ordinary text are escaped
 
 ## Cleanup rules
 
-Rules run in this order.
+Rules run in this order: Word / Outlook, app-specific, images, generic.
+Turndown already ignores comments, blank elements and unknown wrapper
+elements such as `span`, `div`, `font` and `<o:p>`, so the rules only cover
+what it gets wrong.
 
 ### Word / Outlook
 
-- Remove `<o:p>` and other namespaced Office elements, keeping their text
-  where it is real content (empty `<o:p>` is dropped).
-- Remove conditional comments and their contents (`<!--[if ...]>` blocks).
-- Rebuild lists: consecutive paragraphs whose class starts with
-  `MsoListParagraph`, or whose style contains `mso-list:`, become a real
-  `<ul>` or `<ol>`. The level comes from `level<N>` in the `mso-list` style.
-  The list is ordered when the marker text is a number or letter followed by
-  `.` or `)`; otherwise it is unordered. The marker span (the content of the
-  `<!--[if !supportLists]-->` block, or the leading `mso-list:Ignore` span) is
-  removed.
+- Rebuild lists: consecutive `<p>` elements whose class starts with
+  `MsoListParagraph`, or whose style contains `mso-list: l<N> level<N>`,
+  become a real `<ul>` or `<ol>`. The nesting level comes from `level<N>`.
+  A list is ordered when its marker text is a number or up to four letters
+  followed by `.` or `)`; otherwise it is unordered. The marker is the
+  `mso-list:Ignore` span. It is removed together with the surrounding
+  `[if !supportLists]` ... `[endif]` block when that is present.
 - Paragraphs with class `MsoTitle` become `<h1>`; `MsoSubtitle` becomes `<h2>`.
 
-### App wrappers (Confluence, Notion, Slack)
+### App-specific (Confluence, Notion, Slack, GitHub)
 
-- Confluence code macro (`.code.panel pre`, `pre.syntaxhighlighter-pre`,
-  `[data-macro-name="code"]`): becomes `<pre><code>`, with the language taken
-  from `data-language` or the `brush:` parameter when present.
-- Slack: `.c-mrkdwn__pre` and `pre[data-stringify-type="pre"]` become
-  `<pre><code>`; `[data-stringify-type="code"]` becomes `<code>`;
-  `[data-stringify-type="bold"|"italic"|"strike"]` become `<strong>`, `<em>`,
-  `<del>`. Emoji images with a `data-stringify-emoji` attribute or an `alt`
-  like `:name:` become their alt text.
-- Notion: code blocks rendered as `<pre>` keep their content; a language class
-  (`language-xyz`) is kept.
-
-### Generic
-
-- Remove `script`, `style`, `meta`, `link`, `title`, `head`, `noscript`,
-  `template`, `iframe`, `object`, `embed`, `svg`, `canvas`, `button`, `input`,
-  `select`, `textarea`, and comments.
-- Convert style-only formatting to semantic tags: a `span` (or `b` with
-  `font-weight: normal`) whose inline style sets `font-weight` to `bold` or
-  700 and above becomes `<strong>`; `font-style: italic` becomes `<em>`;
-  `text-decoration: line-through` becomes `<del>`. A `b` or `strong` with
-  `font-weight: normal` is unwrapped.
-- Unwrap `span`, `font`, `div` wrappers that carry no meaning. A `div` that
-  directly contains text or inline content becomes a `<p>`.
-- Remove elements hidden with `display: none` or the `hidden` attribute, and
-  elements with `aria-hidden="true"` that contain no text.
-- Strip all attributes except: `href`, `title` on `a`; `src`, `alt`, `title`
-  on `img`; `colspan`, `rowspan`, `align` on table cells; `class` on `code`
-  and `pre` when it names a language; `type`, `checked` on checkboxes kept for
-  task lists; `start` on `ol`.
-- Links: drop `javascript:` links (keep their text). Links with no `href`, or
-  an `href` that is only `#`, are unwrapped.
-- Remove empty inline and block elements left behind (no text, no `img`,
-  `br`, `hr`, table cell or checkbox inside).
+- Code block language: a `<pre>` with `data-language`, an ancestor with
+  `data-language`, or a `data-syntaxhighlighter-params` value containing
+  `brush: <lang>` (Confluence) gets that language. `plain` and `none` are
+  ignored.
+- Emoji images become text: an `<img>` with `data-stringify-emoji` (Slack),
+  an `alt` of the form `:name:`, or the class `emoji` with an `alt` is
+  replaced by that text.
 
 ### Images
 
 - `src` starting with `http://` or `https://`: kept as `![alt](src)`.
-- `data:`, `file:`, `blob:`, `cid:` or missing `src`: the image is removed.
 - Protocol-relative `//host/path` becomes `https://host/path`.
+- Anything else (`data:`, `file:`, `blob:`, `cid:`, relative or missing
+  `src`): the image is removed.
+
+### Generic
+
+- Remove `script`, `style`, `noscript`, `template`, `iframe`, `object`,
+  `embed`, `svg`, `canvas`, `button`, `select`, `textarea`, `source`, and
+  every `input` that is not a checkbox.
+- Remove elements with the `hidden` attribute, `aria-hidden="true"`, or an
+  inline `display: none`.
+- Style-only formatting becomes semantic: a `span` or `font` whose inline
+  style sets `font-weight` to `bold` or 600 and above becomes bold (not
+  inside headings, table headers or existing bold); `font-style: italic`
+  becomes italic; `text-decoration: line-through` becomes strikethrough.
+  A `b` or `strong` with `font-weight: normal` is unwrapped (Google Docs
+  wraps whole documents in one).
+- Every `<pre>` is normalised to `<pre><code>` holding plain text, so syntax
+  highlighting markup is dropped and `<br>` becomes a newline. The language
+  comes from a `language-x` or `lang-x` class on the `pre` or its `code`, or
+  a `highlight-source-x` class on the parent (GitHub).
+- Links: a link with no `href`, an `href` of `#`, or a `javascript:` URL is
+  unwrapped and keeps its text. A link with no text and no image is removed.
+  `title` attributes on links and images are dropped.
+- List items: when an item's first child is its only `<p>` or `<div>`, that
+  wrapper is removed so the list stays tight.
+- Tables with no `<th>` get their first row promoted to a header row.
 
 ## Code layout
 
 | File | Responsibility |
 |---|---|
 | `src/clean.ts` | Cleanup rules. Exports `cleanDocument(doc: Document): void` and the individual rule functions for tests |
-| `src/convert.ts` | `htmlToMarkdown(html: string): string`: parse, clean, convert, tidy. The only entry point the page uses |
+| `src/convert.ts` | `htmlToMarkdown(html: string): string`: parse, clean, convert, tidy. The only entry point the page uses. Also exports `tidy` |
+| `src/joplin-gfm.d.ts` | Type declaration for the untyped GFM plugin |
 | `src/main.ts` | Page behaviour: paste handling, copy, clear, status messages |
 | `src/style.css` | Styles, light and dark through `prefers-color-scheme` |
 | `index.html` | Static markup |
@@ -139,7 +146,7 @@ are tested without a browser.
 ## Testing
 
 - `tests/convert.test.ts`: headings, emphasis, links, lists, nested lists,
-  code, tables, blockquotes, tidy step.
+  code, tables, blockquotes, escaping, tidy step.
 - `tests/clean-generic.test.ts`, `tests/clean-images.test.ts`,
   `tests/clean-word.test.ts`, `tests/clean-apps.test.ts`: one per rule group.
 - Fixtures are hand-written HTML that follows the structure each source is
