@@ -25,7 +25,7 @@ What it cleans up:
 ## What it can't do
 
 - **Plain-text pastes** are shown unchanged; there is no markup to convert.
-- **Google Docs** works for basic formatting but has no dedicated rules yet.
+- **Google Docs** works for headings, formatting, links and nested lists; other Docs features are untested.
 - **Other markup languages** (BBCode, wiki syntax, RTF) are not supported.
 
 If a paste converts badly, please open an issue with the source app and what

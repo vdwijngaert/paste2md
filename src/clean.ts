@@ -150,6 +150,11 @@ function cleanLinks(doc: Document): void {
 }
 
 function tightenLists(doc: Document): void {
+  // A list placed directly inside a list (Google Docs, many web pages) belongs to the item before it.
+  for (const list of Array.from(doc.querySelectorAll("ul > ul, ul > ol, ol > ul, ol > ol"))) {
+    const previous = list.previousElementSibling;
+    if (previous?.localName === "li") previous.append(list);
+  }
   for (const li of Array.from(doc.querySelectorAll("li"))) {
     const blocks = Array.from(li.children).filter((el) => el.localName === "p" || el.localName === "div");
     const first = Array.from(li.childNodes).find(

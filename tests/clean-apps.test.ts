@@ -35,4 +35,20 @@ describe("app-specific cleanup", () => {
       '<h2>Notes</h2><ul><li>Point</li></ul><pre><code class="language-javascript">let a = 1;</code></pre>';
     expect(htmlToMarkdown(html)).toBe("## Notes\n\n- Point\n\n```javascript\nlet a = 1;\n```");
   });
+
+  it("converts a Google Docs paste", () => {
+    const span = (style: string, text: string) =>
+      `<span style="font-size:11pt;font-family:Arial,sans-serif;color:#000000;font-weight:400;font-style:normal;text-decoration:none;${style}">${text}</span>`;
+    const html =
+      '<meta charset="utf-8"><b style="font-weight:normal;" id="docs-internal-guid-1a2b">' +
+      `<h1 dir="ltr" style="margin-top:20pt;">${span("font-size:20pt;", "Plan")}</h1>` +
+      `<p dir="ltr">${span("", "Some ")}${span("font-weight:700;", "bold")}${span("", " and ")}${span("font-style:italic;", "italic")}${span("", " and a ")}<a href="https://example.com/" style="text-decoration:none;">${span("color:#1155cc;text-decoration:underline;", "link")}</a></p>` +
+      `<ul style="margin-top:0;"><li dir="ltr" style="list-style-type:disc;" aria-level="1"><p dir="ltr" role="presentation">${span("", "One")}</p></li>` +
+      `<ul><li dir="ltr" style="list-style-type:circle;" aria-level="2"><p dir="ltr" role="presentation">${span("", "Nested")}</p></li></ul>` +
+      `<li dir="ltr" style="list-style-type:disc;" aria-level="1"><p dir="ltr" role="presentation">${span("", "Two")}</p></li></ul>` +
+      '</b><br class="Apple-interchange-newline">';
+    expect(htmlToMarkdown(html)).toBe(
+      "# Plan\n\nSome **bold** and *italic* and a [link](https://example.com/)\n\n- One\n  - Nested\n- Two",
+    );
+  });
 });

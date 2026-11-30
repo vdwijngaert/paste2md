@@ -120,6 +120,8 @@ what it gets wrong.
   formatting are merged.
 - A link that wraps block content (a card) becomes a one-line link with the
   card's text.
+- A list nested directly inside another list, instead of inside an item
+  (Google Docs), is moved into the item before it.
 - List items: when an item's first child is its only `<p>` or `<div>` and
   nothing but nested lists follows it, that wrapper is removed so the list
   stays tight.
@@ -191,6 +193,6 @@ are tested without a browser.
 ## Out of scope for the MVP
 
 - Rendered preview, auto-copy on paste, output options
-- Google Docs-specific handling
+- Google Docs-specific handling beyond basic formatting, links and lists
 - Markup other than HTML (BBCode, wiki syntax, RTF)
 - Raw HTML source pasted as plain text
