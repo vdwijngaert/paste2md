@@ -16,7 +16,7 @@
     "turndown": "^7.2.5"
   },
   "devDependencies": {
-    "@types/node": "^22.20.7",
+    "@types/node": "^26.6.11",
     "@types/turndown": "^5.0.6",
     "jsdom": "^29.1.1",
     "typescript": "^6.0.3",
